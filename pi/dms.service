@@ -9,7 +9,7 @@ WorkingDirectory=__APP__/dms
 ExecStart=__VENV__/bin/python __APP__/dms/app.py --config __APP__/dms/config.json
 Restart=always
 RestartSec=5
-Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONUNBUFFERED=1 LIBCAMERA_LOG_LEVELS=*:ERROR GLOG_minloglevel=2 TF_CPP_MIN_LOG_LEVEL=2
 # give the camera and AI HAT a moment after boot
 ExecStartPre=/bin/sleep 5
 
