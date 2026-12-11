@@ -71,12 +71,14 @@ def main():
             failed += 1
 
     print("3+4. Models and one processing pass ...", flush=True)
+    perc = None
     try:
-        src.close()
+        # same camera as step 1: stopping and restarting Picamera2 in one process can crash libcamera
         import perception
         perc = perception.Perception(cfg["models_dir"], cfg.get("face_det_size", 320), cfg.get("hef"),
-                                     cfg.get("use_hailo", True), log=lambda *m: print("  ", *m))
-        src = sources.open_source(cfg["camera"], src_override)
+                                     cfg.get("use_hailo", True), log=lambda *m: print("  ", *m, flush=True))
+        for _ in range(5):                               # drop frames queued while the models loaded
+            src.read()
         n, t0, faces = 0, time.time(), 0
         while time.time() - t0 < 8:
             f, t = src.read()
@@ -86,8 +88,6 @@ def main():
             faces += feat["face"]
             n += 1
         dt_ = time.time() - t0
-        src.close()
-        perc.close()
         print(f"   {OK} {n / dt_:.1f} frames/s overall, face seen in {faces}/{n} frames; "
               f"ms per stage {perc.timings_ms()}")
         if faces == 0:
@@ -96,9 +96,15 @@ def main():
         print(f"   {BAD} {type(e).__name__}: {e}")
         failed += 1
 
-    print("\nAll checks passed." if not failed else f"\n{failed} check(s) failed - see above.")
+    print("\nAll checks passed." if not failed else f"\n{failed} check(s) failed - see above.", flush=True)
+    if perc is not None:
+        try:
+            perc.close()
+        except Exception:
+            pass
     return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import sources as _src
+    _src.run_main(main)

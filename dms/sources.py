@@ -2,7 +2,10 @@
 Frame sources: the Pi camera (Picamera2 / libcamera), a USB webcam, or a video file.
 All return BGR frames (what OpenCV expects) and the frame's time in seconds.
 """
+import os
+import sys
 import time
+import traceback
 
 import cv2
 
@@ -32,8 +35,10 @@ class PiCamera:
         return f, time.monotonic() - self.t0
 
     def close(self):
-        self.cam.stop()
-        self.cam.close()
+        # Picamera2.stop() has crashed (segfault inside libcamera) on Pi OS Trixie. The camera is
+        # released by the OS when the process ends, so it is left running here and every script
+        # ends through run_main(), which exits without the library's teardown.
+        self.live = False
 
 
 class OpenCVSource:
@@ -84,3 +89,26 @@ def open_source(cam_cfg, override=None):
         src = int(src)
     return OpenCVSource(src, cam_cfg.get("width"), cam_cfg.get("height"), cam_cfg.get("fps", 15),
                         cam_cfg.get("rotate", 0))
+
+
+def run_main(main):
+    """Run a script's main() and exit straight away (no library teardown). Keeps the exit code of
+    return values, sys.exit() and Ctrl+C; prints any other error."""
+    code = 0
+    try:
+        r = main()
+        code = r if isinstance(r, int) else 0
+    except SystemExit as e:
+        if isinstance(e.code, int) or e.code is None:
+            code = e.code or 0
+        else:
+            print(e.code, file=sys.stderr)
+            code = 1
+    except KeyboardInterrupt:
+        code = 130
+    except BaseException:
+        traceback.print_exc()
+        code = 1
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)

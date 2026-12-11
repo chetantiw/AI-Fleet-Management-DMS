@@ -137,4 +137,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sources as _src
+    _src.run_main(main)
