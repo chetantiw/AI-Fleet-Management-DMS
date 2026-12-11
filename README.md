@@ -26,8 +26,10 @@ a fresh calibration (head position, normal eye openness, face size).
 ## Raspberry Pi 5 live app (camera + AI HAT+)
 
 ```bash
-git clone https://github.com/chetantiw/AI-Fleet-Management-DMS.git fleet-dms
-cd fleet-dms && bash pi/install.sh && sudo reboot
+curl -fsSL https://raw.githubusercontent.com/chetantiw/AI-Fleet-Management-DMS/main/pi/bootstrap.sh | bash
+sudo reboot                     # code lands in ~/AI-Fleet-Management-DMS, log in ~/dms-install.log
+dms report                      # system + AI HAT + camera + selftest, saved to ~/dms-report.txt
+dms update                      # later: pull the latest code and re-run the installer
 dms selftest                    # camera, AI HAT, models, speed
 dms drivers add "Ramesh Kumar"  # enrol from the camera (driver in the seat)
 dms run                         # live; open http://<pi-address>:8080 on a phone

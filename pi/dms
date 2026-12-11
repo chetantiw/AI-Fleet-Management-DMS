@@ -7,11 +7,23 @@ case "${1:-}" in
   drivers)  shift; exec "$PY" "$APP/dms/drivers.py" "$@" ;;
   process)  shift; exec "$PY" "$APP/dms/process.py" "$@" ;;
   selftest) shift; exec "$PY" "$APP/dms/selftest.py" "$@" ;;
+  report)   shift; R="$HOME/dms-report.txt"
+            { echo "=== DMS report $(date) on $(hostname)"; git -C "$APP" log --oneline -1
+              grep PRETTY_NAME /etc/os-release; uname -mr; free -h | head -2; df -h / | tail -1
+              vcgencmd measure_temp 2>/dev/null; vcgencmd get_throttled 2>/dev/null
+              echo "--- AI HAT"; ls -l /dev/hailo0 2>&1; hailortcli fw-control identify 2>&1 | head -8
+              echo "--- camera"; rpicam-hello --list-cameras 2>&1 | head -8
+              echo "--- service"; systemctl is-active dms 2>&1
+              WAS=$(systemctl is-active dms 2>/dev/null || true); [ "$WAS" = active ] && sudo systemctl stop dms
+              echo "--- selftest"; "$PY" "$APP/dms/selftest.py" "$@" 2>&1 | sed 's/\x1b\[[0-9;]*m//g'
+              [ "$WAS" = active ] && sudo systemctl start dms
+            } 2>&1 | tee "$R"; echo "Saved to $R" ;;
+  update)   git -C "$APP" pull --ff-only && bash "$APP/pi/install.sh" ;;
   start)    sudo systemctl start dms ;;
   stop)     sudo systemctl stop dms ;;
   enable)   sudo systemctl enable --now dms ;;
   disable)  sudo systemctl disable --now dms ;;
   status)   systemctl status dms --no-pager ;;
   logs)     journalctl -u dms -f ;;
-  *) echo "usage: dms selftest | dms run [--show] [--record] | dms drivers add|list|remove|test [name] | dms start|stop|enable|disable|status|logs"; exit 1 ;;
+  *) echo "usage: dms selftest | dms report | dms update | dms run [--show] [--record] | dms drivers add|list|remove|test [name] | dms start|stop|enable|disable|status|logs"; exit 1 ;;
 esac
