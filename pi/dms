@@ -9,6 +9,7 @@ case "${1:-}" in
   drivers)  shift; exec "$PY" "$APP/dms/drivers.py" "$@" ;;
   process)  shift; exec "$PY" "$APP/dms/process.py" "$@" ;;
   selftest) shift; exec "$PY" "$APP/dms/selftest.py" "$@" ;;
+  modem)    shift; exec "$PY" "$APP/dms/modem_check.py" "$@" ;;
   report)   shift; R="$HOME/dms-report.txt"
             { echo "=== DMS report $(date) on $(hostname)"; git -C "$APP" log --oneline -1
               grep PRETTY_NAME /etc/os-release; uname -mr; free -h | head -2; df -h / | tail -1
@@ -27,5 +28,5 @@ case "${1:-}" in
   disable)  sudo systemctl disable --now dms ;;
   status)   systemctl status dms --no-pager ;;
   logs)     journalctl -u dms -f ;;
-  *) echo "usage: dms selftest | dms report | dms update | dms run [--show] [--record] | dms drivers add|list|remove|test [name] | dms start|stop|enable|disable|status|logs"; exit 1 ;;
+  *) echo "usage: dms selftest | dms report | dms modem [--apply] | dms update | dms run [--show] [--record] | dms drivers add|list|remove|test [name] | dms start|stop|enable|disable|status|logs"; exit 1 ;;
 esac

@@ -66,9 +66,34 @@ def _deg(v, hemi):
     return -x if hemi in ("S", "W") else x
 
 
+def at_commands(port, cmds, baud=115200, wait=1.0):
+    """Send AT commands to a modem's AT port; returns {cmd: reply text}. Used to switch on the
+    GNSS of an LTE modem (Quectel EC200/EC25: AT+QGPS=1) before reading its NMEA port."""
+    import serial
+    out = {}
+    with serial.Serial(port, baud, timeout=0.3) as ser:
+        for c in cmds:
+            ser.reset_input_buffer()
+            ser.write((c + "\r").encode())
+            t_end, buf = time.time() + wait, b""
+            while time.time() < t_end:
+                buf += ser.read(256)
+                if b"OK" in buf or b"ERROR" in buf:
+                    break
+            out[c] = buf.decode("ascii", errors="ignore").replace("\r", " ").replace("\n", " ").strip()
+    return out
+
+
 class NmeaGnss:
-    def __init__(self, port="/dev/ttyAMA0", baud=9600):
+    """NMEA reader for a GPS on a serial port. For an LTE modem with GNSS (Quectel EC200) give
+    at_port (its AT command port) and at_init (default AT+QGPS=1) so GNSS is switched on first."""
+    def __init__(self, port="/dev/ttyAMA0", baud=9600, at_port=None, at_init=("AT+QGPS=1",)):
         import serial  # pyserial
+        if at_port:
+            try:
+                print("GNSS modem:", at_commands(at_port, list(at_init)), flush=True)
+            except Exception as e:
+                print(f"GNSS modem: could not send {list(at_init)} on {at_port}: {e}", flush=True)
         self.ser = serial.Serial(port, baud, timeout=1)
         self.state = {"gps_fix": False}
         self.last = 0.0

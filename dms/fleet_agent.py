@@ -74,7 +74,7 @@ class Agent:
                                  bitrate_k=self.s["stream_bitrate_k"],
                                  max_minutes=self.s["stream_max_minutes"]) if st.get("publish_url") else None
         g = cfg.get("gnss", {"type": "demo"})
-        self.gps = gnss.NmeaGnss(g["port"], g.get("baud", 9600)) if g.get("type") == "nmea" else \
+        self.gps = gnss.NmeaGnss(g["port"], g.get("baud", 9600), g.get("at_port"), g.get("at_init", ["AT+QGPS=1"])) if g.get("type") == "nmea" else \
             gnss.NoGnss() if g.get("type") == "none" else gnss.RouteReplay(speed_kmh=g.get("speed_kmh", 32))
         self.last_tel = self.last_health = 0.0
         self.last_status = {}
