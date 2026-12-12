@@ -182,10 +182,12 @@ def main():
         if k in engine2.CFG:
             engine2.CFG[k] = v
 
-    src = sources.open_source(cfg["camera"], a.source)
-    log("camera:", "Pi camera" if isinstance(src, sources.PiCamera) else a.source or cfg["camera"].get("source"))
+    # models and AI HAT first, camera second: starting the Hailo device while the camera was already
+    # streaming crashed libcamera on the Pi (segfault); this order ran cleanly in pi/diag.sh
     perc = perception.Perception(cfg["models_dir"], cfg.get("face_det_size", 320), cfg.get("hef"),
                                  cfg.get("use_hailo", True), log)
+    src = sources.open_source(cfg["camera"], a.source)
+    log("camera:", "Pi camera" if isinstance(src, sources.PiCamera) else a.source or cfg["camera"].get("source"))
     gal = frs.Gallery(cfg["gallery"]) if os.path.exists(cfg["gallery"]) else None
     log("enrolled drivers:", sorted(set(gal.names)) if gal else "none (everyone will be 'Unknown #n')")
     ident = identity.DriverIdentity(gal)
