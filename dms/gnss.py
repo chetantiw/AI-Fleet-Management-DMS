@@ -86,24 +86,64 @@ def at_commands(port, cmds, baud=115200, wait=1.0):
 
 class NmeaGnss:
     """NMEA reader for a GPS on a serial port. For an LTE modem with GNSS (Quectel EC200) give
-    at_port (its AT command port) and at_init (default AT+QGPS=1) so GNSS is switched on first."""
+    at_port (its AT command port) and at_init (default AT+QGPS=1) so GNSS is switched on first.
+
+    The port is opened in a background thread and re-opened whenever it fails or goes quiet, so the
+    DMS starts even when the modem is missing and GPS comes back by itself after a replug (at_init
+    is sent again each time, as a re-plugged modem starts with GNSS off)."""
+    RETRY_MAX_S = 30      # longest wait between attempts to open the port
+    STALL_S = 60          # re-open if no valid NMEA sentence arrives for this long
+
     def __init__(self, port="/dev/ttyAMA0", baud=9600, at_port=None, at_init=("AT+QGPS=1",)):
-        import serial  # pyserial
-        if at_port:
-            try:
-                print("GNSS modem:", at_commands(at_port, list(at_init)), flush=True)
-            except Exception as e:
-                print(f"GNSS modem: could not send {list(at_init)} on {at_port}: {e}", flush=True)
-        self.ser = serial.Serial(port, baud, timeout=1)
+        import serial  # noqa: F401  pyserial: fail at start if it is missing, not later in the thread
+        self.port, self.baud, self.at_port, self.at_init = port, baud, at_port, list(at_init)
+        self.ser = None
         self.state = {"gps_fix": False}
-        self.last = 0.0
+        self.last = self.seen = 0.0
         threading.Thread(target=self._run, daemon=True).start()
 
+    def _open(self):
+        import serial
+        if self.at_port:
+            try:
+                print("GNSS modem:", at_commands(self.at_port, self.at_init), flush=True)
+            except Exception as e:
+                print(f"GNSS modem: could not send {self.at_init} on {self.at_port}: {e}", flush=True)
+        return serial.Serial(self.port, self.baud, timeout=1)
+
+    def _close(self):
+        try:
+            if self.ser:
+                self.ser.close()
+        except Exception:
+            pass
+        self.ser = None
+
     def _run(self):
+        wait, failed_before = 2, False
         while True:
+            if self.ser is None:
+                try:
+                    self.ser = self._open()
+                    print(f"GNSS: reading {self.port}", flush=True)
+                    wait, failed_before, self.seen = 2, False, time.time()
+                except Exception as e:
+                    if not failed_before:   # say it once, not on every retry
+                        print(f"GNSS: cannot open {self.port} ({e}); retrying, at most every {self.RETRY_MAX_S} s",
+                              flush=True)
+                        failed_before = True
+                    time.sleep(wait)
+                    wait = min(wait * 2, self.RETRY_MAX_S)
+                    continue
+            if time.time() - self.seen > self.STALL_S:
+                print(f"GNSS: no data from {self.port} for {self.STALL_S} s; re-opening", flush=True)
+                self._close()
+                continue
             try:
                 line = self.ser.readline().decode("ascii", errors="ignore").strip()
-            except Exception:
+            except Exception as e:
+                print(f"GNSS: lost {self.port} ({e}); re-opening", flush=True)
+                self._close()
                 time.sleep(1)
                 continue
             if not line.startswith("$") or "*" not in line:
@@ -114,6 +154,7 @@ class NmeaGnss:
                 x ^= ord(ch)
             if f"{x:02X}" != cs[:2].upper():
                 continue
+            self.seen = time.time()
             f = body.split(",")
             kind = f[0][2:]
             if kind == "RMC" and len(f) >= 9:
