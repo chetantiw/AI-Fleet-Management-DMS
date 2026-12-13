@@ -38,6 +38,11 @@ sudo systemctl daemon-reload
 
 sudo ln -sf "$APP/pi/dms" /usr/local/bin/dms
 
+# fixed names for the EC200 LTE modem's GPS and AT ports (/dev/ec200-gnss, /dev/ec200-at)
+sudo cp "$APP/pi/99-quectel-ec200.rules" /etc/udev/rules.d/
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=tty || true
+
 say "6/6 Quick checks"
 if [ -e /dev/hailo0 ]; then hailortcli fw-control identify | grep -E "Device Architecture|Firmware Version" || true
 else warn "AI HAT not visible yet (/dev/hailo0 missing). Reboot, then run: hailortcli fw-control identify"; fi

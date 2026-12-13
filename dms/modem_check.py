@@ -27,6 +27,16 @@ def sh(cmd):
         return str(e)
 
 
+def stable_name(port):
+    """A name for the port that survives renumbering: the udev rule's /dev/ec200-* link if there is one,
+    else /dev/serial/by-id/..., else the port itself."""
+    real = os.path.realpath(port)
+    for link in ["/dev/ec200-gnss", "/dev/ec200-at"] + sorted(glob.glob("/dev/serial/by-id/*")):
+        if os.path.exists(link) and os.path.realpath(link) == real:
+            return link
+    return port
+
+
 def answers_at(port):
     try:
         r = at_commands(port, ["AT"], wait=1.0)
@@ -85,7 +95,8 @@ def main():
         return 1
     loc = at_commands(atp, ["AT+QGPSLOC=2"], wait=2.0).get("AT+QGPSLOC=2", "")
     print("GPS position:", loc, "  (CME ERROR 516 = no fix yet: antenna outdoors / near a window, wait a few minutes)")
-    cfg = {"type": "nmea", "port": nmea_port, "baud": 115200, "at_port": atp, "at_init": ["AT+QGPS=1"]}
+    cfg = {"type": "nmea", "port": stable_name(nmea_port), "baud": 115200, "at_port": stable_name(atp),
+           "at_init": ["AT+QGPS=1"]}
     print("\nsetting for dms/device.json:\n  \"gnss\": " + json.dumps(cfg))
     dev = os.path.join(HERE, "device.json")
     if "--apply" in sys.argv:
@@ -96,7 +107,9 @@ def main():
             print("written to", dev, "- restart the DMS to use it")
         else:
             print("no", dev, "yet - copy the vehicle's device.json first, then run: dms modem --apply")
-    print("note: port numbers can change if other USB serial devices are plugged in")
+    if cfg["port"].startswith("/dev/ttyUSB"):
+        print("note: port numbers can change if other USB serial devices are plugged in;"
+              " install pi/99-quectel-ec200.rules for fixed names")
     return 0
 
 

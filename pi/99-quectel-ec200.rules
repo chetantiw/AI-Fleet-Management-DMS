@@ -1,0 +1,8 @@
+# Fixed names for the Quectel EC200U LTE modem's serial ports (USB 2c7c:0901).
+# The ttyUSB numbers can change when other USB serial devices are plugged in;
+# the USB interface numbers are fixed by the modem firmware.
+#   interface 06 = GPS (NMEA sentences)  -> /dev/ec200-gnss
+#   interface 08 = AT commands           -> /dev/ec200-at
+# Installed by pi/install.sh to /etc/udev/rules.d/
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2c7c", ATTRS{idProduct}=="0901", ENV{ID_USB_INTERFACE_NUM}=="06", SYMLINK+="ec200-gnss"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2c7c", ATTRS{idProduct}=="0901", ENV{ID_USB_INTERFACE_NUM}=="08", SYMLINK+="ec200-at"
