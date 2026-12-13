@@ -43,6 +43,15 @@ sudo cp "$APP/pi/99-quectel-ec200.rules" /etc/udev/rules.d/
 sudo udevadm control --reload
 sudo udevadm trigger --subsystem-match=tty || true
 
+# 4G: the Jio LTE link (EC200 modem, usb0) is IPv6-only and the fleet server is IPv4-only, so clatd
+# carries IPv4 over 4G (464XLAT via the operator NAT64). 4G is the preferred route; Wi-Fi is the
+# fallback while the 4G link is down (pi/60-dms-clat starts and stops clatd with usb0).
+sudo apt install -y clatd
+sudo systemctl disable --now tayga || true      # clatd runs its own tayga; the standalone NAT64 service is not needed
+sudo install -m 644 "$APP/pi/clatd.conf" /etc/clatd.conf
+sudo install -m 755 "$APP/pi/60-dms-clat" /etc/NetworkManager/dispatcher.d/60-dms-clat
+sudo systemctl enable clatd
+
 say "6/6 Quick checks"
 if [ -e /dev/hailo0 ]; then hailortcli fw-control identify | grep -E "Device Architecture|Firmware Version" || true
 else warn "AI HAT not visible yet (/dev/hailo0 missing). Reboot, then run: hailortcli fw-control identify"; fi

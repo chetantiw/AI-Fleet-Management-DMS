@@ -1,0 +1,11 @@
+#!/bin/sh
+# Fleet DMS: run clatd (IPv4 over the IPv6-only 4G link) only while the 4G modem link (usb0) is up.
+# Runs after the clatd package hook 50-clatd, which restarts clatd on every interface up/down event.
+# When usb0 is down, stopping clatd removes its IPv4 default route, so Wi-Fi (metric 600) takes over.
+[ "$DEVICE_IFACE" = "clat" ] && exit 0
+case "$2" in up|down) ;; *) exit 0 ;; esac
+if [ "$(cat /sys/class/net/usb0/operstate 2>/dev/null)" = "up" ]; then
+  systemctl --no-block start clatd.service
+else
+  systemctl --no-block stop clatd.service
+fi
