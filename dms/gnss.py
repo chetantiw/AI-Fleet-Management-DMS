@@ -75,8 +75,8 @@ def at_commands(port, cmds, baud=115200, wait=1.0):
         for c in cmds:
             ser.reset_input_buffer()
             ser.write((c + "\r").encode())
-            t_end, buf = time.time() + wait, b""
-            while time.time() < t_end:
+            t_end, buf = time.monotonic() + wait, b""
+            while time.monotonic() < t_end:
                 buf += ser.read(256)
                 if b"OK" in buf or b"ERROR" in buf:
                     break
@@ -99,7 +99,7 @@ class NmeaGnss:
         self.port, self.baud, self.at_port, self.at_init = port, baud, at_port, list(at_init)
         self.ser = None
         self.state = {"gps_fix": False}
-        self.last = self.seen = 0.0
+        self.last = self.seen = 0.0   # time.monotonic() values: immune to the clock jump at boot (no RTC battery)
         threading.Thread(target=self._run, daemon=True).start()
 
     def _open(self):
@@ -126,7 +126,7 @@ class NmeaGnss:
                 try:
                     self.ser = self._open()
                     print(f"GNSS: reading {self.port}", flush=True)
-                    wait, failed_before, self.seen = 2, False, time.time()
+                    wait, failed_before, self.seen = 2, False, time.monotonic()
                 except Exception as e:
                     if not failed_before:   # say it once, not on every retry
                         print(f"GNSS: cannot open {self.port} ({e}); retrying, at most every {self.RETRY_MAX_S} s",
@@ -135,7 +135,7 @@ class NmeaGnss:
                     time.sleep(wait)
                     wait = min(wait * 2, self.RETRY_MAX_S)
                     continue
-            if time.time() - self.seen > self.STALL_S:
+            if time.monotonic() - self.seen > self.STALL_S:
                 print(f"GNSS: no data from {self.port} for {self.STALL_S} s; re-opening", flush=True)
                 self._close()
                 continue
@@ -154,7 +154,7 @@ class NmeaGnss:
                 x ^= ord(ch)
             if f"{x:02X}" != cs[:2].upper():
                 continue
-            self.seen = time.time()
+            self.seen = time.monotonic()
             f = body.split(",")
             kind = f[0][2:]
             if kind == "RMC" and len(f) >= 9:
@@ -163,7 +163,7 @@ class NmeaGnss:
                 if ok:
                     st.update(latitude=round(_deg(f[3], f[4]), 6), longitude=round(_deg(f[5], f[6]), 6),
                               speed=round(float(f[7] or 0) * 1.852, 1), heading=float(f[8] or 0))
-                self.state, self.last = st, time.time()
+                self.state, self.last = st, time.monotonic()
             elif kind == "GGA" and len(f) >= 10:
                 if f[7]:
                     self.state["satellites"] = int(f[7])
@@ -173,6 +173,6 @@ class NmeaGnss:
                     self.state["altitude"] = float(f[9])
 
     def fix(self, t=None):
-        if time.time() - self.last > 5:
+        if time.monotonic() - self.last > 5:
             return {"gps_fix": False}
         return dict(self.state)
