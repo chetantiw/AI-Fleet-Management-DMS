@@ -130,7 +130,7 @@ class Perception:
         f = dict(face=bool(faces), mesh=False, yawp=np.nan, eyespan=np.nan, blink=np.nan, down=np.nan,
                  eyes_hidden=False, hmouth=np.nan, hear=np.nan, phone_run=False,
                  phone_box=np.full(5, np.nan), face_box=nan4, fw=np.nan, frame_w=frame.shape[1],
-                 belt=np.nan)
+                 belt=np.nan, drink_boxes=None)
         # objects run even without a face (cheap on the HAT)
         if self._due("objects", t):
             dets = self._timed("objects", self.objects, frame, (phone_cls(),) + (39, 41)) \
@@ -140,6 +140,8 @@ class Perception:
             f["phone_run"] = True
             if ph:
                 f["phone_box"] = np.array(ph[0][:5], float)
+            # bottles (39) and cups (41) for the DRINKING check; the engine decides if one is at the mouth
+            f["drink_boxes"] = np.array([d[:5] for d in dets if d[5] in (39, 41)], float).reshape(-1, 5)
         if not faces:
             self.eye_hist.clear()
             return f, ex

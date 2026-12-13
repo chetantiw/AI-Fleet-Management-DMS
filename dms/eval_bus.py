@@ -38,7 +38,7 @@ def run(v, cfg=None, verbose=True):
         f = dict(face=bool(F["face"][i]), mesh=bool(F["mesh"][i]), yawp=F["yawp"][i], eyespan=F["eyespan"][i],
                  blink=F["blink"][i], down=F["down"][i], eyes_hidden=bool(hidden[i]),
                  hmouth=F["hmouth"][i], hear=F["hear"][i], phone_run=not np.isnan(F["obj"][i, 0, 4]) or not np.isnan(F["obj"][i, 0, 0]) or i % 3 == 0,
-                 phone_box=F["obj"][i, 0], face_box=F["face_box"][i], fw=F["fw"][i], frame_w=1080)
+                 phone_box=F["obj"][i, 0], drink_boxes=F["obj"][i, 1:], face_box=F["face_box"][i], fw=F["fw"][i], frame_w=1080)
         fired += [(t, x) for x in e.update(t, f)]
     res = {}
     for ev, (lab, minlen) in WANT.items():

@@ -8,7 +8,8 @@ Changes from v1 (dms.DmsEngine):
 - Eye closure from the mesh's eye-blink and eye-look-down scores (MediaPipe blendshapes),
   smoothed over 1 s and compared with this driver's own rolling normal. Not judged while the
   head is turned, while sunglasses hide the eyes, or while a hand/bottle is at the face.
-- DRINKING: a hand (or bottle) at the mouth for >= 1 s.
+- DRINKING: a hand at the mouth for >= 1 s AND a bottle or cup at mouth height in the last 3 s.
+  (A hand alone fired on chin-touching, a fist at the chest and shirt patterns taken for a hand.)
 - PHONE_CALL: a hand at the ear, or a phone beside the head, for >= 2 s.
 - Fatigue (PERCLOS) only counts eye closure while looking ahead, and reminds at most every 2 min.
 """
@@ -30,6 +31,9 @@ CFG = dict(
     hand_ear=0.35,         # hand beside the face (within this many face-widths of the face edge)
     drink_s=2.0,           # hand at mouth in >= drink_frac of the last 2 s
     drink_frac=0.4,        # (hand detector sees a hand in only ~1/3 to 1/2 of frames, so count, do not require)
+    drink_obj_s=3.0,       # a bottle / cup at mouth height must have been seen within the last 3 s
+    drink_obj_score=0.3,   # minimum detector score for that bottle / cup
+    drink_cooldown_s=60.0, # one DRINKING alert per minute, not one every 8 s while the bottle is up
     call_s=3.0,
     call_frac=0.2,
     call_frac_no_phone=1.01, # hand at ear with NO phone seen never counts as a call (it was hair, glasses, earphones)
@@ -108,6 +112,23 @@ class Engine2:
         at_head = abs(ry) < 0.8 and 0.3 < abs(rx) < 1.3
         return True, at_head
 
+    def _drink_obj(self, boxes, fb):
+        """True if a bottle / cup box reaches mouth height beside or in front of the face.
+        boxes: [x0, y0, x1, y1, score] rows (NaN rows = nothing found); fb: face box."""
+        c = self.c
+        if boxes is None or fb is None or np.isnan(fb[0]):
+            return False
+        fw = fb[2] - fb[0]
+        mouth_y = fb[1] + 0.75 * (fb[3] - fb[1])
+        for b in np.asarray(boxes, float).reshape(-1, 5):
+            if np.isnan(b[4]) or b[4] < c["drink_obj_score"]:
+                continue
+            x_ok = b[2] > fb[0] - 0.5 * fw and b[0] < fb[2] + 0.5 * fw
+            y_ok = b[3] > mouth_y - 0.3 * fw and b[1] < mouth_y + 0.5 * fw
+            if x_ok and y_ok:
+                return True
+        return False
+
     def _frac(self, name, on, t, span):
         """Share of the last `span` seconds in which `on` was true (window must be mostly full)."""
         q = self.win.setdefault(name, collections.deque())
@@ -127,7 +148,8 @@ class Engine2:
 
     def _fire(self, name, t, ev):
         gap = (self.c["fatigue_cooldown_s"] if name.startswith("FATIGUE") else
-               self.c["belt_cooldown_s"] if name == "NO_SEATBELT" else self.c["cooldown_s"])
+               self.c["belt_cooldown_s"] if name == "NO_SEATBELT" else
+               self.c["drink_cooldown_s"] if name == "DRINKING" else self.c["cooldown_s"])
         if t - self.last_fired.get(name, -1e9) >= gap:
             self.last_fired[name] = t
             ev.append(name)
@@ -176,6 +198,9 @@ class Engine2:
         if phone_seen:
             self.last_phone = t
         phone_recent = t - getattr(self, "last_phone", -1e9) <= 3.0
+        if self._drink_obj(f.get("drink_boxes"), f.get("face_box")):
+            self.last_drink_obj = t
+        drink_obj_recent = t - getattr(self, "last_drink_obj", -1e9) <= c["drink_obj_s"]
 
         # eye closure, only when it can be judged
         judge = facing and f["mesh"] and not f["eyes_hidden"] and not hand_mouth and not phone_recent
@@ -212,14 +237,15 @@ class Engine2:
         phone_frac = self._frac("phone", phone_seen, t, c["call_s"])
         # A phone in view decides between the two hand-at-face cases:
         #   phone seen  -> PHONE_CALL (hand at ear) / PHONE_IN_HAND
-        #   no phone    -> DRINKING (hand at mouth); hand at the ear alone only counts if it stays a long time
+        #   no phone    -> DRINKING (hand at mouth + bottle/cup at mouth height); hand at the ear alone
+        #                  only counts if it stays a long time
         if phone_frac > 0:
             if call_frac >= c["call_frac"]:
                 self._fire("PHONE_CALL", t, ev)
             elif phone_frac >= c["hand_frac"]:
                 self._fire("PHONE_IN_HAND", t, ev)
         else:
-            if drink_frac >= c["drink_frac"]:
+            if drink_frac >= c["drink_frac"] and drink_obj_recent:
                 self._fire("DRINKING", t, ev)
             elif call_frac >= c["call_frac_no_phone"]:
                 self._fire("PHONE_CALL", t, ev)
@@ -232,5 +258,5 @@ class Engine2:
             if pc > c["perclos_limit"]:
                 self._fire("FATIGUE_PERCLOS", t, ev)
         self.state = dict(face=True, belt=self.belt_worn, turn=turn, facing=facing, closure=score, closed=closed,
-                          perclos=pc, hand_mouth=hand_mouth, hand_ear=hand_ear, eyes_hidden=f["eyes_hidden"])
+                          perclos=pc, hand_mouth=hand_mouth, drink_obj=drink_obj_recent, hand_ear=hand_ear, eyes_hidden=f["eyes_hidden"])
         return ev
