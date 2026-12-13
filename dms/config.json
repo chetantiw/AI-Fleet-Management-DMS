@@ -28,5 +28,11 @@
   "engine": {},
   "fleet": {
     "device_config": "device.json"
+  },
+  "alcohol": {
+    "enabled": true,
+    "port": "/dev/alcohol",
+    "fail_rise_mv": 400,
+    "test_on_driver": true
   }
 }

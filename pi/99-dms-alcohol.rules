@@ -1,0 +1,3 @@
+# Fleet DMS alcohol box (ESP32 with a CP2102 USB chip, firmware pi/esp32-alcohol): fixed name /dev/alcohol.
+# Matches any CP2102 (10c4:ea60); the Pi has no other one. For a board with a CH340 chip use 1a86:7523.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="alcohol"

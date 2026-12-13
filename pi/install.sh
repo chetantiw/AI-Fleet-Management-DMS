@@ -40,6 +40,7 @@ sudo ln -sf "$APP/pi/dms" /usr/local/bin/dms
 
 # fixed names for the EC200 LTE modem's GPS and AT ports (/dev/ec200-gnss, /dev/ec200-at)
 sudo cp "$APP/pi/99-quectel-ec200.rules" /etc/udev/rules.d/
+sudo cp "$APP/pi/99-dms-alcohol.rules" /etc/udev/rules.d/      # alcohol box -> /dev/alcohol
 sudo udevadm control --reload
 sudo udevadm trigger --subsystem-match=tty || true
 

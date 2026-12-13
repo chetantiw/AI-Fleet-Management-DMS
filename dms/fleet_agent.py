@@ -110,12 +110,14 @@ class Agent:
             if self.s["event_snapshot"]:
                 extra["event_image"] = self._jpeg(frame, 320, 60, 24_000)
             self.link.event(name, ts=t_wall, driver=status.get("driver", ""), details=details, **extra)
-        changed = any(status.get(k) != self.last_status.get(k) for k in ("driver", "seatbelt", "face"))
+        changed = any(status.get(k) != self.last_status.get(k) for k in ("driver", "seatbelt", "face", "alcohol"))
         if changed or t_wall - self.last_tel >= self.s["telemetry_interval_s"]:
             self.last_tel = t_wall
             self.last_status = status
             v = dict(pos, **{k: status.get(k) for k in ("driver", "driver_status", "face", "head", "eyes",
-                                                          "hand", "phone", "perclos", "seatbelt")
+                                                          "hand", "phone", "perclos", "seatbelt",
+                                                          "alcohol", "alcohol_sensor", "alcohol_mv",
+                                                          "alcohol_rise_mv")
                              if status.get(k) is not None})
             v.update(summary_keys(status))
             v["buffered"] = self.link.backlog

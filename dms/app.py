@@ -27,6 +27,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import alcohol  # noqa: E402
 import engine2  # noqa: E402
 import frs  # noqa: E402
 import identity  # noqa: E402
@@ -199,6 +200,9 @@ def main():
         web = webview.LiveView(port)
         log(f"live view on http://<this-pi>:{port}/")
     buzzer = Buzzer(cfg.get("buzzer_gpio"))
+    acfg = cfg.get("alcohol", {})
+    alc = alcohol.AlcoholBox({k: v for k, v in acfg.items() if k in alcohol.CFG}, log) \
+        if acfg.get("enabled") else None
     agent = start_fleet_agent(cfg.get("fleet", {}).get("device_config"), log)
     rec_cfg = cfg.get("recording", {})
     rec = Recorder(os.path.join(data, "recordings"), rec_cfg.get("fps", 10), rec_cfg.get("segment_minutes", 5),
@@ -237,6 +241,8 @@ def main():
             # ---- alerts ----
             evs = [(e, "") for e in eng.update(t, f)]
             evs += [(e, f"{lab} ({sim:.2f})" if e != "DRIVER_CHANGED" else lab) for e, lab, sim in id_events]
+            if alc is not None:      # breath test: starts on a confirmed driver or the box's button
+                evs += alc.update(time.monotonic(), f["face"], ident.current, id_events)
             st = eng.state
             phone_seen, _ = getattr(eng, "phone_state", (False, False))
             for e, info in evs:
@@ -261,6 +267,8 @@ def main():
 
             # ---- outputs ----
             status = driver_status(st, ident, phone_seen)
+            if alc is not None:
+                status.update(alc.status(time.monotonic()))
             n += 1
             tick = time.monotonic()
             fps = 0.9 * fps + 0.1 / max(tick - last_tick, 1e-3) if n > 1 else 0.0
@@ -285,6 +293,8 @@ def main():
                     seat_belt={True: "on", False: "OFF"}.get(st.get("belt"), "checking"),
                     phone="yes" if phone_seen else "-",
                     tiredness_pct=round(100 * st.get("perclos", 0)),
+                    alcohol=(f"{status['alcohol']} (sensor {status['alcohol_sensor']}, "
+                             f"{status['alcohol_mv']} mV)") if alc is not None else "off",
                     detector="AI HAT" if perc.on_hailo else "CPU",
                     stage_ms=perc.timings_ms()))
             if a.show:
