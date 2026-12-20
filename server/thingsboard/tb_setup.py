@@ -13,7 +13,9 @@ Creates / updates, as the tenant administrator:
   3. The vehicle device (one per run; run again with another --vehicle for more vehicles),
      its default settings (shared attributes) and the stream viewer URL.
   4. Dashboard "Fleet DMS": fleet map + vehicles table + alarms, and a per-vehicle page with live
-     video, start/stop buttons, driver state, events with snapshots, route and speed/tiredness charts.
+     video, start/stop buttons, driver state (with the alcohol box), events with snapshots, route and
+     speed/tiredness/MQ-3 charts. To add the alcohol widgets to dashboards made before that, without
+     rebuilding them, use tb_add_alcohol.py.
 
 Prints the device access token to put in the vehicle's device.json.
 Widget defaults are read from your ThingsBoard server, so it works on 4.0 and later.
@@ -218,11 +220,15 @@ STATUS_MD = """<div class="dms">
 <div class="row"><span>Head</span><b>${head}</b></div>
 <div class="row"><span>Phone</span><b>${phone}</b></div>
 <div class="row"><span>Tiredness (PERCLOS)</span><b>${perclos:0} %</b></div>
+<div class="row"><span>Alcohol test</span><b>${alcohol}</b></div>
+<div class="row"><span>Alcohol sensor</span><b>${alcohol_sensor}</b></div>
+<div class="row"><span>MQ-3 reading</span><b>${alcohol_mv:0} mV</b></div>
+<div class="row"><span>Rise in last test</span><b>${alcohol_rise_mv:0} mV</b></div>
 <div class="row"><span>Speed</span><b>${speed:0} km/h</b></div>
 <div class="row"><span>Last event</span><b>${event}</b></div>
 </div>"""
-STATUS_CSS = (".dms{padding:12px 16px;font-size:15px}.dms .row{display:flex;justify-content:space-between;"
-              "border-bottom:1px solid rgba(0,0,0,.08);padding:6px 0}.dms span{color:rgba(0,0,0,.54)}")
+STATUS_CSS = (".dms{padding:6px 14px;font-size:14px}.dms .row{display:flex;justify-content:space-between;"
+              "border-bottom:1px solid rgba(0,0,0,.08);padding:3px 0}.dms span{color:rgba(0,0,0,.54)}")
 HEALTH_MD = """<div class="dms">
 <div class="row"><span>CPU</span><b>${cpu:0} %</b></div>
 <div class="row"><span>CPU temperature</span><b>${cpu_temp:0} °C</b></div>
@@ -268,13 +274,13 @@ def build_dashboard(tb, device):
     def fleet_map(c):
         m = c["settings"]["markers"][0]
         m.update(dsType="entity", dsEntityAliasId=A_FLEET, dsLabel="Vehicles", additionalDataKeys=[
-            key("driver"), key("speed"), key("seatbelt"), key("event")])
+            key("driver"), key("speed"), key("seatbelt"), key("alcohol"), key("event")])
         m["xKey"] = key("latitude")
         m["yKey"] = key("longitude")
         m["label"] = {"show": True, "type": "pattern", "pattern": "${entityName}"}
         m["tooltip"].update(type="pattern", pattern=(
             "<b>${entityName}</b><br/>Driver: ${driver}<br/>Speed: ${speed:0} km/h<br/>"
-            "Seat belt: ${seatbelt}<br/>Last event: ${event}"))
+            "Seat belt: ${seatbelt}<br/>Alcohol: ${alcohol}<br/>Last event: ${event}"))
         m["markerShape"]["color"] = {"type": "constant", "color": "#307FE5"}
         c["settings"]["markers"] = [m]
         c["settings"].pop("polygons", None)
@@ -286,7 +292,7 @@ def build_dashboard(tb, device):
         c["datasources"] = [entity_ds(A_FLEET, [
             key("name", "Vehicle", "entityField"), key("active", "Online", "attribute"),
             key("driver", "Driver"), key("speed", "Speed km/h"), key("seatbelt", "Seat belt"),
-            key("perclos", "PERCLOS %"), key("event", "Last event")])]
+            key("perclos", "PERCLOS %"), key("alcohol", "Alcohol"), key("event", "Last event")])]
         c["settings"]["entitiesTitle"] = "Vehicles"
         c["actions"] = {"rowClick": [open_vehicle]}
     d.add("default", "cards.entities_table", "Vehicles", 14, 0, 10, 9, vehicles_table)
@@ -329,7 +335,8 @@ def build_dashboard(tb, device):
 
     def status(c):
         c["datasources"] = [entity_ds(A_VEH, [key(k) for k in (
-            "driver", "driver_status", "seatbelt", "eyes", "head", "phone", "perclos", "speed", "event")])]
+            "driver", "driver_status", "seatbelt", "eyes", "head", "phone", "perclos", "speed", "event",
+            "alcohol", "alcohol_sensor", "alcohol_mv", "alcohol_rise_mv")])]
         c["settings"].update(useMarkdownTextFunction=False, markdownTextPattern=STATUS_MD,
                              applyDefaultMarkdownStyle=False, markdownCss=STATUS_CSS)
     d.add("vehicle", "cards.markdown_card", "Driver now", 8, 0, 6, 7, status)
@@ -368,10 +375,13 @@ def build_dashboard(tb, device):
         sp, pc = copy.deepcopy(c["datasources"][0]["dataKeys"][:2])
         sp.update(name="speed", type="timeseries", label="Speed km/h", color="#307FE5")
         pc.update(name="perclos", type="timeseries", label="Tiredness PERCLOS %", color="#E8752B")
-        for k in (sp, pc):
+        mq = copy.deepcopy(pc)
+        mq.update(name="alcohol_mv", label="MQ-3 alcohol mV", color="#8E24AA")
+        mq.setdefault("settings", {}).update(showSeparateAxis=True, axisPosition="right", axisTitle="MQ-3 mV")
+        for k in (sp, pc, mq):
             for f in ("funcBody",):
                 k.pop(f, None)
-        c["datasources"] = [entity_ds(A_VEH, [sp, pc])]
+        c["datasources"] = [entity_ds(A_VEH, [sp, pc, mq])]
         c["useDashboardTimewindow"] = False
         c["timewindow"] = {"realtime": {"interval": 1000, "timewindowMs": 3600000},
                            "aggregation": {"type": "NONE", "limit": 5000}}
