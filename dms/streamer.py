@@ -31,6 +31,8 @@ log = logging.getLogger("streamer")
 
 
 class LiveStream:
+    STALL_S = 5.0    # ffmpeg took no frame for this long -> treat the encoder as dead
+
     def __init__(self, url, width=640, fps=10, bitrate_k=400, max_minutes=10, ffmpeg="ffmpeg"):
         self.url, self.width, self.fps = url, width, fps
         self.bitrate_k, self.max_minutes = bitrate_k, max_minutes
@@ -43,6 +45,7 @@ class LiveStream:
         self.lock = threading.Lock()
         self.started_at = None
         self.frames = 0
+        self.last_write = 0.0            # when ffmpeg last accepted a frame (stall detection)
 
     # ---------------------------------------------------------------- control
     @property
@@ -81,6 +84,11 @@ class LiveStream:
                 log.info("live stream stopped (time limit)")
             return
         with self.lock:
+            if self.active and time.time() - self.last_write > self.STALL_S:
+                # ffmpeg stopped reading stdin, usually because its RTSP TCP link died when the 4G
+                # modem reset and the Pi got a new address. Kill it and open a fresh one.
+                log.warning("encoder stalled for %.0f s; restarting it", time.time() - self.last_write)
+                self._close()
             if not self.active:
                 if self.proc is not None:
                     log.warning("encoder exited (%s); reconnecting", self.proc.returncode)
@@ -104,6 +112,7 @@ class LiveStream:
                "-g", str(self.fps * 2), "-keyint_min", str(self.fps * 2),
                *proto, self.url]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.last_write = time.time()
         threading.Thread(target=self._writer, args=(self.proc,), daemon=True).start()
         threading.Thread(target=self._stderr, args=(self.proc,), daemon=True).start()
 
@@ -119,6 +128,7 @@ class LiveStream:
             try:
                 proc.stdin.write(frame.tobytes())
                 self.frames += 1
+                self.last_write = time.time()
             except (BrokenPipeError, ValueError, OSError):
                 break
 
@@ -127,17 +137,26 @@ class LiveStream:
             log.warning("ffmpeg: %s", line.decode(errors="replace").strip())
 
     def _close(self):
+        # Stop ffmpeg first, then close its stdin. If ffmpeg is stuck (dead RTSP link) the writer
+        # thread is blocked in proc.stdin.write() and holds the pipe's lock, so closing stdin first
+        # would wait forever and freeze the frame loop that called us (seen 2026-12-20). Once ffmpeg
+        # is gone that write fails with BrokenPipeError and the lock is released.
         p, self.proc = self.proc, None
         if p is None:
             return
+        p.terminate()
         try:
-            p.stdin.close()
-        except OSError:
-            pass
-        try:
-            p.wait(timeout=3)
+            p.wait(timeout=2)
         except subprocess.TimeoutExpired:
             p.kill()
+            try:
+                p.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                log.warning("ffmpeg %s did not exit after kill", p.pid)
+        try:
+            p.stdin.close()
+        except (OSError, ValueError):
+            pass
 
     def _safe_url(self):
         if "@" in self.url:
