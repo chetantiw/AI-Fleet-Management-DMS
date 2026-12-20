@@ -44,9 +44,10 @@ sudo cp "$APP/pi/99-dms-alcohol.rules" /etc/udev/rules.d/      # alcohol box -> 
 sudo udevadm control --reload
 sudo udevadm trigger --subsystem-match=tty || true
 
-# 4G: the Jio LTE link (EC200 modem, usb0) is IPv6-only and the fleet server is IPv4-only, so clatd
-# carries IPv4 over 4G (464XLAT via the operator NAT64). 4G is the preferred route; Wi-Fi is the
-# fallback while the 4G link is down (pi/60-dms-clat starts and stops clatd with usb0).
+# 4G: the fleet server is IPv4-only. If the SIM gives the EC200 link (usb0) only IPv6, clatd carries
+# IPv4 over 4G (464XLAT via the operator NAT64); if the SIM gives usb0 its own IPv4, clatd must stay
+# off. pi/60-dms-clat decides on every usb0 up/down/DHCP event. 4G is the preferred route; Wi-Fi is
+# the fallback while the 4G link is down.
 sudo apt install -y clatd
 sudo systemctl disable --now tayga || true      # clatd runs its own tayga; the standalone NAT64 service is not needed
 sudo install -m 644 "$APP/pi/clatd.conf" /etc/clatd.conf

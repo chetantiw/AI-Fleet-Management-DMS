@@ -1,11 +1,23 @@
 #!/bin/sh
-# Fleet DMS: run clatd (IPv4 over the IPv6-only 4G link) only while the 4G modem link (usb0) is up.
+# Fleet DMS: run clatd (IPv4 over 4G through the operator's NAT64) only while the 4G modem link (usb0)
+# is up AND the SIM gave it no IPv4 address of its own.
+# - IPv6-only SIM: clatd supplies IPv4 over usb0 (its default route has metric 50).
+# - SIM with native IPv4 (seen on the Jio link from Dec 2026, a CGNAT 100.x address): clatd stays
+#   off, because its metric-50 route would win over usb0's DHCP route (metric 100) and send all IPv4
+#   into a broken translation path.
+# - usb0 down: clatd stops and its route goes, so Wi-Fi (metric 600) takes over.
 # Runs after the clatd package hook 50-clatd, which restarts clatd on every interface up/down event.
-# When usb0 is down, stopping clatd removes its IPv4 default route, so Wi-Fi (metric 600) takes over.
+# Also runs on dhcp4-change, so a modem reset that brings IPv4 back later still stops clatd.
 [ "$DEVICE_IFACE" = "clat" ] && exit 0
-case "$2" in up|down) ;; *) exit 0 ;; esac
-if [ "$(cat /sys/class/net/usb0/operstate 2>/dev/null)" = "up" ]; then
+case "$2" in up|down|dhcp4-change) ;; *) exit 0 ;; esac
+
+usb0_up() { [ "$(cat /sys/class/net/usb0/operstate 2>/dev/null)" = "up" ]; }
+usb0_has_ipv4() { ip -4 -o addr show dev usb0 scope global 2>/dev/null | grep -q inet; }
+
+if usb0_up && ! usb0_has_ipv4; then
+  logger -t dms-clat "usb0 up without IPv4: starting clatd"
   systemctl --no-block start clatd.service
 else
+  logger -t dms-clat "usb0 down or has native IPv4: stopping clatd"
   systemctl --no-block stop clatd.service
 fi
