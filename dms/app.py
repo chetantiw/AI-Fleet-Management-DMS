@@ -28,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import alcohol  # noqa: E402
+import driver_admin  # noqa: E402
 import engine2  # noqa: E402
 import frs  # noqa: E402
 import identity  # noqa: E402
@@ -204,6 +205,12 @@ def main():
     alc = alcohol.AlcoholBox({k: v for k, v in acfg.items() if k in alcohol.CFG}, log) \
         if acfg.get("enabled") else None
     agent = start_fleet_agent(cfg.get("fleet", {}).get("device_config"), log)
+    # driver enrol / remove from the fleet platform, while running (driver_admin.py)
+    admin = driver_admin.DriverAdmin(cfg["gallery"], data, ident, log,
+                                     publish=agent.link.attributes if agent is not None else None)
+    if agent is not None:
+        agent.admin = admin
+        admin.publish_list()
     rec_cfg = cfg.get("recording", {})
     rec = Recorder(os.path.join(data, "recordings"), rec_cfg.get("fps", 10), rec_cfg.get("segment_minutes", 5),
                    rec_cfg.get("max_gb", 20), data) if (a.record or rec_cfg.get("enabled")) else None
@@ -224,6 +231,11 @@ def main():
             if a.max_seconds and t - t_start > a.max_seconds:
                 break
             f, ex = perc(frame, t)
+            try:                                         # remote enrolment never stops monitoring
+                admin.frame(t, frame, f["face"], ex["embedding"], ex["embed_good"])
+            except Exception as e:
+                log(f"driver enrolment failed: {type(e).__name__}: {e}")
+                admin.job = admin.pending = None
 
             # ---- who is driving ----
             id_events = []

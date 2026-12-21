@@ -12,6 +12,13 @@ What the dashboard can ask it (RPC):
   stream_stop
   snapshot                       current picture (JPEG, as a data URL)
   get_status                     driver state, position, stream and buffer status
+  driver_enrol {"name": "..."}   enrol whoever sits in the driver's seat, from the live camera
+                                 (replies at once; progress in the client attribute driver_job)
+  driver_cancel                  stop an enrolment in progress
+  driver_remove {"name": "..."}  delete an enrolled driver
+  driver_list                    enrolled drivers and their sample counts (also attribute drivers)
+  driver_who                     who the DMS sees in the seat now
+  dms_restart                    restart the DMS app (systemd starts it again within seconds)
 
 Until the camera hardware is fitted the agent replays recorded, already-processed videos in
 real time, exactly as the live pipeline will feed it:
@@ -28,6 +35,9 @@ import argparse
 import base64
 import json
 import logging
+import os
+import signal
+import threading
 import time
 
 import cv2
@@ -39,7 +49,7 @@ from tb_link import TbLink, load_config
 
 log = logging.getLogger("fleet_agent")
 
-FW_VERSION = "0.4.0"
+FW_VERSION = "0.5.0"
 DEFAULTS = dict(telemetry_interval_s=5.0, health_interval_s=60.0, stream_max_minutes=10,
                 stream_width=640, stream_fps=10, stream_bitrate_k=400, event_snapshot=True,
                 overspeed_kmh=60)
@@ -80,8 +90,15 @@ class Agent:
         self.last_status = {}
         self.last_frame = None
         self.speeding = False
+        self.admin = None          # driver_admin.DriverAdmin, set by the live app
         for name, fn in (("stream_start", self._rpc_stream_start), ("stream_stop", self._rpc_stream_stop),
-                         ("snapshot", self._rpc_snapshot), ("get_status", self._rpc_status)):
+                         ("snapshot", self._rpc_snapshot), ("get_status", self._rpc_status),
+                         ("driver_enrol", self._rpc_driver("enrol", True)),
+                         ("driver_remove", self._rpc_driver("remove", True)),
+                         ("driver_cancel", self._rpc_driver("cancel")),
+                         ("driver_list", self._rpc_driver("listing")),
+                         ("driver_who", self._rpc_driver("who")),
+                         ("dms_restart", self._rpc_restart)):
             self.link.on_rpc(name, fn)
 
     def start(self):
@@ -161,6 +178,24 @@ class Agent:
     def _rpc_status(self, params):
         return dict(self.last_status, **self.gps.fix(), buffered=self.link.backlog,
                     stream=self.stream.status() if self.stream else None, fw_version=FW_VERSION)
+
+    def _rpc_driver(self, what, needs_name=False):
+        def handler(params):
+            if self.admin is None:
+                raise RuntimeError("driver commands need the live DMS app")
+            fn = getattr(self.admin, what)
+            if not needs_name:
+                return fn()
+            name = params.get("name") if isinstance(params, dict) else params
+            return fn(name)
+        return handler
+
+    def _rpc_restart(self, params):
+        """Reply first, then stop the app the same way systemd does; dms.service (Restart=always)
+        starts it again."""
+        log.warning("restart requested from the fleet platform")
+        threading.Timer(2.0, os.kill, args=(os.getpid(), signal.SIGTERM)).start()
+        return {"restarting": True, "message": "DMS restarts in a few seconds"}
 
     def _settings(self, d):
         for k, v in d.items():

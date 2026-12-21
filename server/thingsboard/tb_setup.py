@@ -14,8 +14,8 @@ Creates / updates, as the tenant administrator:
      its default settings (shared attributes) and the stream viewer URL.
   4. Dashboard "Fleet DMS": fleet map + vehicles table + alarms, and a per-vehicle page with live
      video, start/stop buttons, driver state (with the alcohol box), events with snapshots, route and
-     speed/tiredness/MQ-3 charts. To add the alcohol widgets to dashboards made before that, without
-     rebuilding them, use tb_add_alcohol.py.
+     speed/tiredness/MQ-3 charts, and a Drivers panel (enrol / remove drivers on the bus). To add the alcohol widgets to dashboards made before that, without
+     rebuilding them, use tb_add_alcohol.py and tb_add_drivers.py.
 
 Prints the device access token to put in the vehicle's device.json.
 Widget defaults are read from your ThingsBoard server, so it works on 4.0 and later.
@@ -28,6 +28,8 @@ import sys
 import uuid
 
 import requests
+
+import tb_add_drivers
 
 PROFILE = "DMS Vehicle"
 # alias ids must look like UUIDs, or the map widgets silently show nothing
@@ -393,6 +395,9 @@ def build_dashboard(tb, device):
         c["settings"]["alarmsTitle"] = "Alarms"
         c["timewindow"] = {"realtime": {"interval": 1000, "timewindowMs": 7 * 86400000}}
     d.add("vehicle", "alarm_widgets.alarms_table", "Alarms (7 days)", 0, 21, 24, 7, veh_alarms)
+    # enrol / remove drivers on the bus by RPC (tb_add_drivers.py, dms/driver_admin.py)
+    d.add("vehicle", "cards.markdown_card", "Drivers", 0, 28, 12, 7,
+          lambda c: tb_add_drivers.configure(c, A_VEH))
 
     def layout(state):
         return {"main": {"widgets": d.layouts[state], "gridSettings": {
