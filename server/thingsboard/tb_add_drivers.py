@@ -2,7 +2,7 @@
 """
 Add a "Drivers" panel to the vehicle pages of the fleet dashboards ("Fleet DMS": vehicle page,
 "Fleet Command Center": driver safety page). Only that panel is added; every other edit made in
-the UI is kept, and each dashboard is backed up first. Safe to re-run.
+the UI is kept, and each dashboard is backed up first. Re-running updates the panel in place.
 
   python3 tb_add_drivers.py --url http://127.0.0.1:8081 [--user tenant@example.com]
       (asks for the e-mail if not given and for the password)
@@ -32,30 +32,33 @@ function esc(s){ return String(s === undefined || s === null ? '' : s).replace(/
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 var list = d.drivers && d.drivers !== 'none' ? String(d.drivers).split(', ') : [];
 var when = d.driver_job_ts ? new Date(Number(d.driver_job_ts)).toLocaleString() : '';
-var h = '<div class="drv"><div class="cnt">' + list.length + ' driver' + (list.length == 1 ? '' : 's') +
+var live = d.drivers !== undefined && d.drivers !== null && d.drivers !== '';
+function b(n, t){ return '<span class="b"><link-act name="' + n + '">' + t + '</link-act></span>'; }
+var h = '<div class="drv">' + (live ? '' : '<div class="warn">This vehicle has not reported a driver list: ' +
+  'it does not run the live DMS with driver commands (software ' + esc(d.fw_version || '?') +
+  ', needs 0.5.0 or later), or it has not been online since. Commands below will not work for it.</div>') +
+  '<div class="cnt">' + list.length + ' driver' + (list.length == 1 ? '' : 's') +
   ' enrolled on this bus</div><div class="names">' +
   (list.length ? list.map(function(n){ return '<span>' + esc(n) + '</span>'; }).join('') :
    '<i>none yet: everyone shows as Unknown #n</i>') + '</div>' +
   '<div class="row"><b>In the seat now:</b> ' + (esc(d.driver) || '-') + '</div>' +
   (d.driver_job ? '<div class="job">' + esc(d.driver_job) + '<small>' + esc(when) + '</small></div>' : '') +
   '<div class="acts">' +
-  '<link-act name="enrol">Enrol driver in the seat</link-act>' +
-  '<link-act name="remove">Remove driver</link-act>' +
-  '<link-act name="who">Who is in the seat?</link-act>' +
-  '<link-act name="list">Refresh list</link-act>' +
-  '<link-act name="cancel">Cancel enrolment</link-act>' +
-  '<link-act name="restart">Restart DMS</link-act></div>' +
+  b('enrol', 'Enrol driver in the seat') + b('remove', 'Remove driver') + b('who', 'Who is in the seat?') +
+  b('list', 'Refresh list') + b('cancel', 'Cancel enrolment') + b('restart', 'Restart DMS') + '</div>' +
   '<div class="hint">Enrol: the driver sits in the seat, looks ahead, then slowly turns the head a little. ' +
   'Takes about 10 s; the bus must be online.</div></div>';
 return h;"""
 
 PANEL_CSS = (".drv{padding:10px 14px;font-size:14px}.drv .cnt{font-weight:600;margin-bottom:6px}"
-             ".drv .names span{display:inline-block;background:#e8f0fe;border-radius:12px;padding:2px 10px;"
-             "margin:0 6px 6px 0}.drv .row{margin:6px 0}.drv .job{background:#fff8e1;border-left:3px solid "
-             "#f9a825;padding:6px 8px;margin:6px 0}.drv .job small{display:block;color:rgba(0,0,0,.5)}"
-             ".drv .acts{margin-top:8px}.drv .acts a, .drv .acts span{display:inline-block;margin:0 12px 6px 0;"
-             "cursor:pointer;color:#305680;text-decoration:underline}.drv .hint{color:rgba(0,0,0,.54);"
-             "font-size:12px;margin-top:4px}")
+             ".drv .names span{display:inline-block;background:rgba(91,141,239,.18);border-radius:12px;padding:2px 10px;"
+             "margin:0 6px 6px 0}.drv .row{margin:6px 0}.drv .job{background:rgba(249,168,37,.15);border-left:3px solid "
+             "#f9a825;padding:6px 8px;margin:6px 0}.drv .job small{display:block;opacity:.6}"
+             ".drv .acts{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px}.drv .b{display:inline-block;"
+             "border:1px solid #5b8def;border-radius:6px;padding:4px 10px;cursor:pointer}"
+             ".drv .b *{color:#5b8def;text-decoration:none;cursor:pointer}.drv .hint{opacity:.6;"
+             "font-size:12px;margin-top:6px}.drv .warn{background:rgba(229,57,53,.12);border-left:3px solid "
+             "#e53935;padding:6px 8px;margin-bottom:8px}")
 
 # Shared JavaScript of every action: sends a two-way RPC to the bus and shows its answer.
 SEND = r"""var id = (entityId && entityId.id) ||
@@ -101,7 +104,7 @@ def configure(c, alias):
     c["datasources"] = [{"type": "entity", "name": None, "entityAliasId": alias, "filterId": None,
                          "dataKeys": [key("drivers", "attribute"), key("drivers_count", "attribute"),
                                       key("driver_job", "attribute"), key("driver_job_ts", "attribute"),
-                                      key("driver", "timeseries")]}]
+                                      key("fw_version", "attribute"), key("driver", "timeseries")]}]
     c.setdefault("settings", {}).update(useMarkdownTextFunction=True, markdownTextFunction=PANEL_FN,
                                         applyDefaultMarkdownStyle=False, markdownCss=PANEL_CSS)
     c["actions"] = {"elementClick": [
@@ -119,8 +122,11 @@ def patch(conf):
             continue
         lay = st["layouts"]["main"]["widgets"]
         ws = {i: conf["widgets"][i] for i in lay if i in conf["widgets"]}
-        if any(w.get("config", {}).get("title") == TITLE for w in ws.values()):
-            done.append(f"state {state}: Drivers panel already there")
+        old = [w for w in ws.values() if w.get("config", {}).get("title") == TITLE]
+        if old:
+            c = old[0]["config"]
+            configure(c, c["datasources"][0]["entityAliasId"])
+            done.append(f"state {state}: Drivers panel updated")
             continue
         # template + alias: the "Driver now" card of this page
         tmpl = next((w for w in ws.values() if w.get("typeFullFqn", "").endswith("markdown_card")
@@ -175,7 +181,7 @@ def main():
         with open(backup, "w") as f:
             json.dump(dash, f)
         changes = patch(dash["configuration"])
-        if not any("added" in c for c in changes):
+        if not any(("added" in c or "updated" in c) for c in changes):
             print(f"{title}: {'; '.join(changes) or 'no driver page found'}; nothing changed")
             continue
         r = requests.post(a.url + "/api/dashboard", headers=h, json=dash, timeout=30)
