@@ -9,8 +9,9 @@ the UI is kept, and each dashboard is backed up first. Re-running updates the pa
   python3 tb_add_drivers.py --test-file dash.json     (patch a saved configuration, print the result)
 
 The panel shows the drivers enrolled on the bus (client attribute `drivers`), the progress of the
-last driver command (`driver_job`) and who is in the seat, with links that send RPC commands to
-the bus (dms/fleet_agent.py): Enrol driver in the seat, Remove driver, Who is in the seat?,
+last driver command (`driver_job`) and who is in the seat, with buttons that send RPC commands to
+the bus (dms/fleet_agent.py). In a markdown card a click action fires for the HTML element whose id
+is the action's name (drv_enrol, ...), so the buttons carry those ids: Enrol driver in the seat, Remove driver, Who is in the seat?,
 Refresh list, Cancel enrolment, Restart DMS. Commands need the bus online; the answer pops up.
 """
 import argparse
@@ -33,7 +34,7 @@ function esc(s){ return String(s === undefined || s === null ? '' : s).replace(/
 var list = d.drivers && d.drivers !== 'none' ? String(d.drivers).split(', ') : [];
 var when = d.driver_job_ts ? new Date(Number(d.driver_job_ts)).toLocaleString() : '';
 var live = d.drivers !== undefined && d.drivers !== null && d.drivers !== '';
-function b(n, t){ return '<span class="b"><link-act name="' + n + '">' + t + '</link-act></span>'; }
+function b(n, t){ return '<button id="drv_' + n + '" class="b">' + t + '</button>'; }
 var h = '<div class="drv">' + (live ? '' : '<div class="warn">This vehicle has not reported a driver list: ' +
   'it does not run the live DMS with driver commands (software ' + esc(d.fw_version || '?') +
   ', needs 0.5.0 or later), or it has not been online since. Commands below will not work for it.</div>') +
@@ -51,12 +52,14 @@ var h = '<div class="drv">' + (live ? '' : '<div class="warn">This vehicle has n
 return h;"""
 
 PANEL_CSS = (".drv{padding:10px 14px;font-size:14px}.drv .cnt{font-weight:600;margin-bottom:6px}"
-             ".drv .names span{display:inline-block;background:rgba(91,141,239,.18);border-radius:12px;padding:2px 10px;"
+             ".drv .names span{display:inline-block;background:rgba(91,141,239,.25);color:inherit;border-radius:12px;padding:2px 10px;"
              "margin:0 6px 6px 0}.drv .row{margin:6px 0}.drv .job{background:rgba(249,168,37,.15);border-left:3px solid "
              "#f9a825;padding:6px 8px;margin:6px 0}.drv .job small{display:block;opacity:.6}"
              ".drv .acts{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px}.drv .b{display:inline-block;"
-             "border:1px solid #5b8def;border-radius:6px;padding:4px 10px;cursor:pointer}"
-             ".drv .b *{color:#5b8def;text-decoration:none;cursor:pointer}.drv .hint{opacity:.6;"
+             "background:#3f6fd8;color:#fff;border:0;border-radius:6px;padding:6px 12px;font-size:13px;"
+             "cursor:pointer}.drv .b:hover{background:#2f5bc0}.drv #drv_restart,.drv #drv_cancel,"
+             ".drv #drv_remove{background:transparent;color:inherit;border:1px solid rgba(128,128,128,.6)}"
+             ".drv .hint{opacity:.6;"
              "font-size:12px;margin-top:6px}.drv .warn{background:rgba(229,57,53,.12);border-left:3px solid "
              "#e53935;padding:6px 8px;margin-bottom:8px}")
 
@@ -108,7 +111,7 @@ def configure(c, alias):
     c.setdefault("settings", {}).update(useMarkdownTextFunction=True, markdownTextFunction=PANEL_FN,
                                         applyDefaultMarkdownStyle=False, markdownCss=PANEL_CSS)
     c["actions"] = {"elementClick": [
-        {"id": str(uuid.uuid4()), "name": n, "icon": "more_horiz", "type": "custom", "customFunction": fn}
+        {"id": str(uuid.uuid4()), "name": "drv_" + n, "icon": "more_horiz", "type": "custom", "customFunction": fn}
         for n, fn in ACTIONS.items()]}
     return c
 
